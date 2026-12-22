@@ -1,0 +1,33 @@
+name: Encrypted release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: wentao-public-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: github.repository == 'lwt811024-arch/wentao-updates' && startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 validate.py "$GITHUB_REF_NAME"
+          gh api "repos/$GITHUB_REPOSITORY/releases" > "$RUNNER_TEMP/releases"
+          if jq -e 'any(.[]; .draft == false and .prerelease == false)' "$RUNNER_TEMP/releases" >/dev/null; then
+            gh release download --pattern update.json --dir "$RUNNER_TEMP/previous"
+            python3 validate.py "$GITHUB_REF_NAME" "$RUNNER_TEMP/previous/update.json"
+          fi
+          jq -r .notes update.json > "$RUNNER_TEMP/log"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/log" --latest Wentao.bin update.json
+
